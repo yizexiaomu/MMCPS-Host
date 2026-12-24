@@ -1,0 +1,9 @@
+name: mmcps-host
+displayName: MMCPS Host · 多线程战役与 PvP 联机
+author: MMCPS contributors
+description: 从主菜单直接主持共享战役或赛普罗全球对战。支持并行区块、共享科研和跨区运输。Host campaigns and planetary PvP from the desktop game.
+version: 0.1.0-dev
+minGameVersion: 140
+java: true
+hidden: true
+main: mmcpshost.HostMod

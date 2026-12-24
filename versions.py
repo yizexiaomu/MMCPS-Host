@@ -1,0 +1,7 @@
+"""The loader floors change across releases. Every package uses the same class files."""
+bands=((140,146),(147,153),(154,160.8))
+def artifact(v):
+ major=int(str(v).split('.')[0])
+ for floor,end in bands:
+  if floor<=major<=int(end):return f'MMCPS-Host-0.1.0-dev-{floor}-{end}.jar'
+ raise ValueError('Unsupported target '+str(v))
