@@ -358,7 +358,7 @@ final class CampaignMenus{
         Page page = new Page(p);
         List<Sector> list = new ArrayList<>();
         for(Sector s : planet.sectors)
-            if(s.hasBase() || s.preset != null && Compat.requiresUnlock(s.preset) || server.available(s)) list.add(s);
+            if(s.hasBase() || server.protection(s)!=null || s.preset != null && Compat.requiresUnlock(s.preset) || server.available(s)) list.add(s);
         list.sort(Comparator.comparingInt(s -> s.hasBase() ? 0 : server.available(s) ? 1 : 2));
         list(page,list,index,s -> (s.hasBase() ? "[green]" : server.available(s) ? "[accent]" : "[gray]")+label(s),
             s -> reviewTravel(p,s,index),i -> sectors(p,planet,i));

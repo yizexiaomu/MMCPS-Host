@@ -223,7 +223,21 @@
 科技树	Research
 找不到区块，请用	Unknown sector. Use
 查看编号。	for IDs.
-区块文件或元数据异常，已保护原存档，请恢复完整	Invalid sector save or metadata. Original protected. Restore a full
+区块文件缺失，请找回对应的 .msav 文件。	Sector file missing. Restore the matching .msav file.
+区块信息缺失，请检查与地图配套的 settings.bin 备份。	Sector metadata missing. Check the matching settings.bin backup.
+区块信息无法解析，请检查配套设置和模组版本。	Cannot decode sector metadata. Check matching settings and mod versions.
+区块与存档镜像校验失败，请检查备份和文件权限。	Sector replica verification failed. Check the backup and file permissions.
+区块存档损坏或不完整，已保护原档。请检查备份。	Sector save corrupt or incomplete. Original protected. Check your backups.
+无法读取区块文件，请检查文件权限和磁盘。	Cannot read sector file. Check file permissions and storage.
+地图与区块编号不符，请核对存档。	Wrong sector ID. Check the map file.
+不支持此存档格式，请检查游戏版本。	Unsupported save format. Check the game version.
+缺少模组，旧存档记录为	Missing mods listed in the old save
+缺少模组	Missing mod
+无法解析的内容	Unresolved content
+请启用兼容版本后重新开房。	Enable a compatible version and reopen the room.
+模组或游戏内容不兼容	Incompatible mod or game content
+请核对内容版本后重新开房。	Check content versions and reopen the room.
+旧模组未启用，内容映射完整，允许加载	Legacy mods absent. Content resolved. Loading allowed
 备份。	backup.
 尚有防护区块未占领	Capture shielding sectors first
 请先在科技树解锁该区块	Unlock this sector through research first

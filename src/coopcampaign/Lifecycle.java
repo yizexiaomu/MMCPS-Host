@@ -78,7 +78,8 @@ final class Lifecycle{
             }
             if(h.rooms.size()+1>=h.max)return "没有空闲区块名额。";
             return h.open(s);
-        }catch(Exception e){Log.err(e);return "区块唤醒失败。";}
+        }catch(SaveCheck.Failure e){return e.getMessage();}
+        catch(Exception e){Log.err(e);return "区块唤醒失败。";}
     }
     String command(String[] a){
         if(a.length==0||a[0].equals("list"))return status();

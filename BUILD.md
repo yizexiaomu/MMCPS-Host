@@ -43,11 +43,31 @@ python tests/host.py 160.8 peer
 python tests/host.py 160.8 process
 python tests/host.py 160.8 conflict
 python tests/host.py 160.8 english
+python tests/host.py 157.4 native-restart
+python tests/host.py 160.8 native-build
+python tests/host.py 160.8 native
+python tests/host.py 160.8 native-recovery
+python tests/host.py 160.8 native-external
+python tests/host.py 160.8 native-vanilla
 ```
 
 测试内容模组时先将 `CONTENT_MOD` 设为本地模组路径，再运行 `python tests/host.py 157.4 mods` 或 `python tests/host.py 160.5 mods`。脚本将其复制到两个测试目录，不修改原文件。第三方模组由测试者自行提供。
 
-Set `CONTENT_MOD` to a compatible local mod archive before running the `mods` case. The runner copies it into both test profiles. Third-party archives are not bundled.
+Set `CONTENT_MOD` to a compatible local mod archive before running `mods` or `native-mods`. The runner copies it into both test profiles. Third-party archives are not bundled.
+
+`native` 系列从单人战役暂停菜单点击「创建联机游戏」。`native-restart` 只移走临时测试目录中的 Host 包，再用纯原版读档。`native-recovery` 在隔离目录中重建写回结束前的日志标记，检查重启回退。`native-external` 只改写测试用的区块文件，验证外部修改不会被覆盖。
+
+The native cases click Host Game in the campaign pause menu. Restart tests remove the mod from the disposable profile and load both sectors with the stock client. Recovery recreates the pending journal state immediately before commit. The external-change test modifies only a disposable map and verifies that writeback refuses to overwrite it.
+
+## 存档兼容测试 / Save compatibility tests
+
+```console
+python tests/compat.py
+```
+
+默认依次检查 140、147、157.4、160.5、160.8。也可在命令后追加版本号单独运行。每个版本用隔离的原版客户端创建测试存档，只在临时副本上构造旧模组记录、缺内容、区块错配、截断和校验错误等场景。每次检查后都比对输入字节。打包前需生成与本次模组 SHA-256 匹配的五份报告。
+
+The default run creates disposable saves on all five desktop builds. Pass one or more versions to run a subset. Each case tests the shipped reader and compares the input bytes before and after inspection. Packaging checks all five build hashes and includes the classification report in `save-checks.json`.
 
 ## 运行结构 / Runtime
 
@@ -55,14 +75,15 @@ Set `CONTENT_MOD` to a compatible local mod archive before running the `mods` ca
 - `src/coopcampaign/HostedRoom.java` 在房主 JVM 的独立类加载器里复用桌面游戏的逻辑与网络。房主通过回环连接加入同一房间，只有本机地址和本次主持身份都匹配才分配房主角色。
 - `SimulationApp` 为房间和分区提供不渲染的更新循环。引擎对象不跨世界传递。默认分区使用专属线程，显式选择进程模式后，子进程只通过本机管道交互。
 - `GroupSave` 负责成组提交、恢复和镜像。房间目录使用独占文件锁。卸载世界时先完成存档和监听器清理，再关闭执行器。
+- `NativeCampaign` 负责快照、原文件校验、备份和中断回退。`CampaignValues` 只传递选定战役设置。`NativeMap` 清除房间协议字段，保留地图、实体及自定义数据块。
 
 The desktop host reuses the running game's JAR in an isolated class loader. The UI joins by loopback with a host identity check. Each world has its own simulation owner and event queue. An opt-in worker JVM uses local pipes. Grouped snapshots, replica recovery and an exclusive slot lock protect room state. The desktop runtime is never loaded on Android.
 
 ## 打包 / Packaging
 
-`tests/report.py` 中的 `matrix` 是完整测试清单。上述示例外还需运行 157.4 的 `coop`，160.8 的 `coop`、`duel` 以及上文两组 `mods`。脚本通过日志核对每组的 JAR 哈希、进出房间和关键场景。
+`tests/report.py` 中的 `matrix` 是完整测试清单。打包前请逐项运行，包括两个版本的 `mods` 和 `native-mods`。脚本通过日志核对每组的 JAR 哈希、进出房间和关键场景。
 
-The full matrix is declared in `tests/report.py`. In addition to the examples above, run `coop` on 157.4, `coop` and `duel` on 160.8, and both `mods` cases. The packager checks the logs against the current build. The default output directory is `build/release`.
+Run every case in the `tests/report.py` matrix before packaging, including both content-mod cases on both builds. The packager checks the logs against the current build. The default output directory is `build/release`.
 
 ```console
 python tests/report.py

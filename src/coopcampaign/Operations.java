@@ -164,6 +164,7 @@ final class Operations{
                 return h.open(to,from,String.join(" ",Arrays.copyOfRange(a,3,a.length)));
             }
             return "campops";
-        }catch(Exception ex){Log.err(ex);return "操作失败，请检查服务端日志。";}
+        }catch(SaveCheck.Failure e){return e.getMessage();}
+        catch(Exception ex){Log.err(ex);return "操作失败，请检查服务端日志。";}
     }
 }

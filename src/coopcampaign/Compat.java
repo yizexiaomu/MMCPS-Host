@@ -101,8 +101,9 @@ final class Compat {
         s.saveInfo();
     }
     static void restore(Fi file,Sector s){
-        if(context==null) SaveIO.load(file);
-        else SaveIO.load(file,(WorldContext)run(context,world,s));
+        // Fi-based load silently falls back to an unchecked backup after any decode error.
+        WorldContext target=context==null?world.context:(WorldContext)run(context,world,s);
+        SaveIO.load(SaveIO.getStream(file),target);
     }
     static boolean visited(Sector s){
         return attempts==null ? Core.settings.getBool("coop-visited-"+s.planet.name+"-"+s.id,false) : (int)get(attempts,s.info)>0;

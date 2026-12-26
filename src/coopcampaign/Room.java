@@ -156,7 +156,10 @@ final class Room implements AutoCloseable{
         if(sector.save!=null){
             arc.files.Fi src=campaign.file(sector);
             if(!src.exists())src=SaveIO.backupFileFor(src);
+            if(!src.exists())throw new SaveCheck.Failure(sector,SaveCheck.missing);
             Files.copy(src.file().toPath(),stage);
+            SaveCheck check=SaveCheck.inspect(new arc.files.Fi(stage.toFile()),sector);
+            if(check.blocked())throw new SaveCheck.Failure(sector,check);
         }
         Map<String,Integer> cargo=new HashMap<>();
         l.cargo.each((it,n)->{if(n>0)cargo.put(it.name,n);});
@@ -176,7 +179,11 @@ final class Room implements AutoCloseable{
         mask=(Integer)call("war-mask",0);
     }
     Future<Object> battleAsync(Path existing,boolean npc,long seed,boolean first,int side,String core,String left,String right)throws IOException{
-        if(Files.isRegularFile(existing))Files.copy(existing,stage);
+        if(Files.isRegularFile(existing)){
+            Files.copy(existing,stage);
+            SaveCheck check=SaveCheck.inspect(new arc.files.Fi(stage.toFile()),null);
+            if(check.blocked())throw new SaveCheck.Failure(sector,check);
+        }else if(campaign.war.owners.containsKey(sector))throw new SaveCheck.Failure(sector,SaveCheck.missing);
         Object[] args={"init",(Consumer<Object[]>)this::emit,work.toString(),Collections.emptyMap(),sector.planet.name,sector.id,stage.toString(),
             -1,Collections.emptyMap(),"0","1,0,admin",npc,seed,first,side,core,left,right};
         String epoch=campaign.war.epoch;

@@ -55,6 +55,7 @@ final class Diagnostics{
     }
     String report(){
         List<String> all=new ArrayList<>(warnings);
+        g.checks.forEach((s,result)->all.add(Parallel.key(s)+" · "+result.message.replace("\n"," · ")));
         for(Room r:g.multi.monitor.rooms().values()){
             if(!r.fingerprint.isEmpty()&&!r.fingerprint.equals(signature))all.add("注册表不一致 "+r.name);
             if(r.failed)all.add("故障 "+r.name);

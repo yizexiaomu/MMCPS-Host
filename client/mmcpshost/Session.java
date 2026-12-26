@@ -18,6 +18,8 @@ final class Session implements Runnable {
     final Thread thread=new Thread(this,"MMCPS-Host");
     final File folder;
     final int port,slot;
+    NativeCampaign linked;
+    Object[] bridge;
     final String mode,title;
     final URL library,engine;
     final Set<String> ids=new HashSet<>(), required=new TreeSet<>();
@@ -29,7 +31,7 @@ final class Session implements Runnable {
 
     Session(int number,int port,String mode,String name)throws Exception{
         this.slot=number;this.port=port;this.mode=mode;title="MMCPS · "+name;
-        folder=dataDirectory.child("mmcps-host").child("room-"+number).file().getCanonicalFile();
+        folder=dataDirectory.child("mmcps-host").child(mode.equals("current")?"current":"room-"+number).file().getCanonicalFile();
         library=mods.locateMod("mmcps-host").file.file().toURI().toURL();
         engine=Vars.class.getProtectionDomain().getCodeSource().getLocation();
         java.lang.reflect.Method method=mindustry.core.NetClient.class.getDeclaredMethod("getUsid",String.class);
@@ -66,17 +68,18 @@ final class Session implements Runnable {
                     tcp.setReuseAddress(false);udp.setReuseAddress(false);
                     tcp.bind(new InetSocketAddress(port));udp.bind(new InetSocketAddress(port));
                 }catch(IOException ex){throw new IOException("端口被占用或无法监听 / Port unavailable · "+port,ex);}
+                if(linked!=null)linked.copyWorlds();
                 ClassLoader previous=thread.getContextClassLoader();
                 try(URLClassLoader loader=new URLClassLoader(new URL[]{library,engine},ClassLoader.getSystemClassLoader().getParent())){
                     if(stop.get())return;
                     thread.setContextClassLoader(loader);
                     Consumer<Object[]> runner=(Consumer<Object[]>)loader.loadClass("coopcampaign.HostedRoom").getConstructor().newInstance();
-                    runner.accept(new Object[]{stop,(Runnable)()->ready=true,folder,sources.toArray(new File[0]),port,mode,ids,required,title});
+                    runner.accept(new Object[]{stop,(Runnable)()->ready=true,folder,sources.toArray(new File[0]),port,mode,ids,required,title,bridge});
                 }finally{thread.setContextClassLoader(previous);}
             }
         }catch(Throwable t){
             Log.err(t);
-            failure=t.toString();
+            failure=t.getMessage()==null?t.toString():t.getMessage();
         }finally{finished=true;}
     }
 }

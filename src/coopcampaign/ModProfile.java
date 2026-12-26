@@ -85,20 +85,6 @@ final class ModProfile{
         }
         return count==0?"":signature();
     }
-    static boolean missingContent(arc.files.Fi file){
-        String[] expected=mindustry.io.SaveIO.getMeta(file).mods;
-        if(expected==null)return false;
-        for(String id:expected){
-            int end=id.lastIndexOf(':');
-            String name=end<0?id:id.substring(0,end);
-            Mods.LoadedMod installed=mods.locateMod(name);
-            if(installed==null||!installed.enabled()){
-                arc.util.Log.err("Required mod missing from campaign: @",name);
-                return true;
-            }
-        }
-        return false;
-    }
     static String planets(){
         StringJoiner names=new StringJoiner(",");
         for(Planet p:CampaignServer.planets)names.add(p.name);

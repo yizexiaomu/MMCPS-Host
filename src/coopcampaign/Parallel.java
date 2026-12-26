@@ -177,7 +177,8 @@ final class Parallel{
             }
             if(op.equals("join"))return p==null?"玩家在游戏内输入 /multi join 星球 编号。":join(p,dest);
             return merge(dest);
-        }catch(Throwable e){Log.err(e);return "操作失败，检查服务端日志。";}
+        }catch(SaveCheck.Failure e){return e.getMessage();}
+        catch(Throwable e){Log.err(e);return "操作失败，检查服务端日志。";}
     }
     private String help(){return "multi on | multi open 星球 [区块] | multi list | /multi join 星球 [区块] | multi home 星球 [区块] | multi limit 数量 | multi off 星球 [区块]";}
     String open(Sector dest) throws Exception{return open(dest,null,"");}

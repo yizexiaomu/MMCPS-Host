@@ -49,12 +49,14 @@ def run(v,mode):
  with tempfile.TemporaryDirectory(dir=out,prefix='profiles-',ignore_cleanup_errors=True) as tmp,(out/'session.log').open('w',encoding='utf8') as log:
   print(v,mode,hashlib.sha256(mod.read_bytes()).hexdigest(),file=log)
   clients=[]
-  def peer(tag):
+  def peer(tag,bare=False):
    profile=Path(tmp)/tag;md=profile/'mods';md.mkdir(parents=True,exist_ok=True)
-   if tag=='Host' or mode=='peer':shutil.copy2(mod,md)
-   if mode=='mods':shutil.copy2(os.environ['CONTENT_MOD'],md)
-   p=Process(profile,log,'-Xmx2600m',('-Duser.language=en' if mode=='english' else '-Duser.language=zh'),('-Duser.country=US' if mode=='english' else '-Duser.country=CN'),'-Dtest.host='+str(tag=='Host').lower(),'-Dmindustry.data.dir='+str(profile),'-Dtest.fps=40','-cp',os.pathsep.join((str(out),str(jar))),'CheckClient',port,tag,tag=tag,profile=profile)
-   clients.append(p);p.expect('CHECK READY',90);time.sleep(1)
+   if bare:(md/mod.name).rename(Path(tmp)/'disabled.jar')
+   elif tag=='Host' or mode=='peer':shutil.copy2(mod,md)
+   if mode in ('mods','native-mods'):shutil.copy2(os.environ['CONTENT_MOD'],md)
+   p=Process(profile,log,'-Xmx2600m',('-Duser.language=en' if mode.endswith('english') else '-Duser.language=zh'),('-Duser.country=US' if mode.endswith('english') else '-Duser.country=CN'),'-Dtest.host='+str(tag=='Host').lower(),'-Dmindustry.data.dir='+str(profile),'-Dtest.fps=40','-cp',os.pathsep.join((str(out),str(jar))),'CheckClient',port,tag,tag=tag,profile=profile)
+   clients.append(p);ready=p.expect('CHECK READY',90);time.sleep(1)
+   if bare:assert 'CHECK READY 0' in ready
    return p
   def act(p,cmd,delay=.6):p.send(cmd);time.sleep(delay)
   def stats(p,*parts,war=False,timeout=15):
@@ -76,6 +78,111 @@ def run(v,mode):
    time.sleep(2)
   try:
    a=peer('Host')
+   if mode.startswith('native'):
+    profile=Path(tmp)/'Host'
+    current=profile/'mmcps-host/current'
+    def native(p,*parts,timeout=14):
+     end=time.monotonic()+timeout
+     while True:
+      line=p.cmd('native-status','CHECK NATIVE ')
+      if all(x in line for x in parts):print(p.tag,line,flush=True);return line
+      if time.monotonic()>end:raise AssertionError((parts,line))
+      time.sleep(.45)
+    def hostform():
+     act(a,'dismiss');act(a,'pause-ui');print(a.cmd('menu','CHECK MENU '),flush=True)
+     act(a,'host-dialog');print(a.cmd('menu','CHECK MENU '),flush=True)
+     assert 'checked=true visible=true' in a.cmd('host-fields','CHECK HOSTFORM ')
+    act(a,'dismiss');act(a,'single',16 if mode in ('native','native-english','native-vanilla') else 3)
+    native(a,'menu=false','client=false','linked=false')
+    act(a,'dismiss');a.cmd('seed-campaign','CHECK SEEDED')
+    walls=re.search(r'walls=([1-9]\d*) ',native(a,'paid=2','wave=3','copper=87'))[0]
+    hostform()
+    shot(a,'native')
+    if mode=='native-english':
+     assert 'Host this campaign with MMCPS' in a.cmd('menu','CHECK MENU ')
+    if mode=='native-cancel':
+     act(a,'native-host',.35);act(a,'act mmcps-cancel',1)
+     native(a,'menu=false','server=false','client=false','wave=3','linked=false','copper=87',walls)
+     for _ in range(80):
+      if not list(current.glob('run-*')):break
+      time.sleep(.2)
+     assert not list(current.glob('run-*'))
+     hostform()
+    if mode=='native-vanilla':
+     act(a,'act mmcps-current');act(a,'native-host',1)
+     native(a,'server=true','client=false','wave=3','linked=false','copper=87')
+     print('PASS',v,mode,flush=True);return
+    if mode=='native-conflict':
+     with socket.socket() as sock:
+      sock.bind(('',int(port)));sock.listen();act(a,'native-host',1);a.expect('Port unavailable',8)
+     native(a,'server=false','client=false','wave=3','linked=false','copper=87')
+     hostform()
+    act(a,'native-host',1)
+    a.expect('MMCPS Host | owner connected',40)
+    stats(a,'admin=true','alive=true','wave=3','inventory=87')
+    b=peer('Guest')
+    stats(b,'admin=false','players=2','wave=3','inventory=87')
+    native(b,'linked=true',walls)
+    act(b,'/research conveyor',1)
+    a.expect('Research Guest | conveyor | used 3',7)
+    stats(a,'inventory=84')
+    act(a,'/multi on',.95);stats(a,'active=1')
+    act(a,'/multi open erekir',4)
+    act(a,'/multi join erekir',1)
+    stats(a,'erekir 10','players=1','admin=true',timeout=24);stats(b,'serpulo ','players=1','inventory=84')
+    if mode=='native-build':
+     xy=b.cmd('build-belt','CHECK PLACEMENT ').split('CHECK PLACEMENT ')[1]
+     for _ in range(30):
+      time.sleep(.4)
+      if 'CHECK TILE conveyor' in b.cmd('tile-at '+xy,'CHECK TILE '):break
+     else:raise AssertionError('guest could not build')
+     stats(b,'inventory=83')
+    if mode=='native-external':
+     original=next((profile/'saves').glob('sector-serpulo-*.msav'))
+     changed=original.read_bytes()+b'EXTERNAL-EDIT'
+     original.write_bytes(changed)
+     act(a,'leave',1);a.expect('Save changed:',40)
+     assert original.read_bytes()==changed and list(current.glob('run-*/campaign/serpulo-*.msav'))
+     assert not (current/'pending').exists()
+     print('PASS',v,mode,flush=True);return
+    if mode=='native-stop':
+     act(a,'pause-ui');act(a,'act mmcps-manage');act(a,'act mmcps-stop');act(a,'button 确定')
+    elif mode=='native-shutdown':a.close()
+    else:act(a,'leave',1)
+    a.expect('campaign synchronized',40)
+    assert not (current/'pending').exists()
+    run,=current.glob('run-*')
+    assert (run/'before/campaign.bin').is_file() and list(run.glob('before/serpulo-*.msav'))
+    if mode=='native-recovery':
+     a.close()
+     # Restore the same journal state as an exit just before the final marker deletion.
+     (run/'complete').unlink()
+     (current/'pending').write_text(run.name,encoding='utf8')
+     a=peer('Host')
+     assert any('rolled back interrupted campaign write' in line for line in a.lines)
+     assert not (current/'pending').exists()
+     native(a,'menu=true','belt=false','unlocked=false','stored=87','erekir=false','paid=2')
+     act(a,'dismiss');act(a,'single',2)
+     native(a,'linked=false','wave=3','copper=87',walls)
+     print('PASS',v,mode,flush=True);return
+    if mode in ('native-restart','native-shutdown','native-build'):
+     a.close();a=peer('Host',bare=True)
+    copper='83' if mode=='native-build' else '84'
+    native(a,'menu=true','client=false','belt=true','unlocked=true','stored='+copper,'erekir=true')
+    act(a,'dismiss');act(a,'single',2)
+    native(a,'menu=false','client=false','linked=false','wave=3','copper='+copper,'belt=true','erekir=true',walls)
+    if mode=='native-build':assert 'CHECK TILE conveyor' in a.cmd('tile-at '+xy,'CHECK TILE ')
+    act(a,'single-reset')
+    act(a,'dismiss');act(a,'single-other',2)
+    native(a,'menu=false','client=false','linked=false','sector=10')
+    if mode=='native-repeat':
+     hostform();act(a,'native-host',1);a.expect('MMCPS Host | owner connected',40)
+     stats(a,'admin=true','alive=true','erekir 10')
+     act(a,'leave',1);a.expect('campaign synchronized',40)
+     native(a,'menu=true','stored=84','unlocked=true','erekir=true')
+     assert len(list(current.glob('run-*/complete')))==2
+    assert not (Path(tmp)/'Host/mmcps-host/room-1').exists()
+    print('PASS',v,mode,flush=True);return
    if mode=='conflict':
     with socket.socket() as sock:
      sock.bind(('',int(port)));sock.listen()
@@ -90,7 +197,7 @@ def run(v,mode):
    stats(b,'players=2','admin=false','alive=true',war=war)
    stats(a,'players=2','admin=true','alive=true',war=war)
    act(a,'pause-ui');act(a,'act mmcps-manage')
-   assert ('Save now' if mode=='english' else '立即保存') in a.cmd('menu','CHECK MENU ')
+   assert ('Save now' if mode.endswith('english') else '立即保存') in a.cmd('menu','CHECK MENU ')
    act(a,'act mmcps-room-save',.8)
    if war:
     row=stats(a,'team=',war=True)

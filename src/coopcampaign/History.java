@@ -20,7 +20,7 @@ final class History{
     final Deque<Sector> pending=new ArrayDeque<>();
     long nextWrite;
     History(CampaignServer game){
-        g=game;root=g.saves.dir.resolve(".history");schedule();
+        g=game;root=HostedRoom.linked?dataDirectory.child("history").file().toPath():g.saves.dir.resolve(".history");schedule();
     }
     void schedule(){next=Time.millis()+interval*60000L;pending.clear();}
     String settings(){return "区块备份 · interval "+interval+" min · keep "+retain;}
@@ -83,8 +83,11 @@ final class History{
         Properties info=new Properties();
         try(InputStream in=Files.newInputStream(dir.resolve("snapshot.properties"))){info.load(in);}
         for(String n:Arrays.asList("world.msav","campaign.meta"))if(!GroupSave.hash(dir.resolve(n)).equals(info.getProperty(n)))throw new IOException("Backup checksum mismatch");
-        if(!Parallel.key(s).equals(info.getProperty("sector"))||!mindustry.core.Version.buildString().equals(info.getProperty("build"))||
-           !ModProfile.signature().equals(info.getProperty("mods"))||!GroupSave.valid(dir.resolve("world.msav")))throw new IOException("Backup environment mismatch");
+        if(!Parallel.key(s).equals(info.getProperty("sector"))||!mindustry.core.Version.buildString().equals(info.getProperty("build")))
+            throw new IOException("Backup environment mismatch");
+        SaveCheck check=SaveCheck.inspect(new arc.files.Fi(dir.resolve("world.msav").toFile()),s);
+        if(check.blocked())throw new SaveCheck.Failure(s,check);
+        if(!ModProfile.signature().equals(info.getProperty("mods")))Log.warn("MMCPS | backup registry changed · @ · content resolved",Parallel.key(s));
         try(DataInputStream in=new DataInputStream(Files.newInputStream(dir.resolve("campaign.meta")))){
             if(!in.readBoolean()||!key(s).equals(in.readUTF()))throw new IOException("Wrong sector info");
             int type=in.readByte(),n=in.readInt();

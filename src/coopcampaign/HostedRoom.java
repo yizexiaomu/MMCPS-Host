@@ -5,6 +5,7 @@ import arc.assets.AssetManager;
 import arc.files.Fi;
 import arc.util.*;
 import mindustry.Vars;
+import mmcpshost.CampaignValues;
 import mindustry.core.*;
 import mindustry.game.EventType.*;
 import mindustry.mod.Mods;
@@ -21,6 +22,7 @@ import static mindustry.Vars.*;
 /** Loaded in a private copy of the desktop engine. No application singleton crosses into the UI. */
 public final class HostedRoom implements Consumer<Object[]> {
     static NetConnection owner;
+    static boolean linked;
     private static int endpoint;
     static void listen(){
         try{net.host(endpoint);}
@@ -36,6 +38,8 @@ public final class HostedRoom implements Consumer<Object[]> {
         Set<String> expectedIds=(Set<String>)args[6];
         Set<String> requiredMods=(Set<String>)args[7];
         String title=(String)args[8];
+        Object[] bridge=(Object[])args[9];
+        linked=bridge!=null;
         SimulationApp app=new SimulationApp();
         CampaignServer campaign=null;
         boolean opened=false;
@@ -46,6 +50,10 @@ public final class HostedRoom implements Consumer<Object[]> {
             headless=true;loadLocales=false;
             Vars.loadSettings();
             if(!Core.settings.getDataDirectory().file().equals(profile.file()))throw new IOException("Room data directory mismatch");
+            if(linked){
+                CampaignValues.seed((Set<String>)bridge[3],(Map<String,Object>)bridge[4]);
+                Core.settings.remove("coop-last-planet");
+            }
             Core.settings.put("port",endpoint);
             Core.settings.put("name",title);
             Core.settings.put("strict",true);
@@ -74,7 +82,7 @@ public final class HostedRoom implements Consumer<Object[]> {
                     Log.info("MMCPS Host | owner connected");
                 }
             });
-            campaign=new CampaignServer(new CommandHandler(""));
+            campaign=new CampaignServer(new CommandHandler(""),linked?new Fi((File)bridge[2]):dataDirectory.child("campaign"));
             app.addListener(campaign);
             CampaignClock.install(campaign);
             app.addListener(new ApplicationListener(){public void update(){asyncCore.end();}});
@@ -82,8 +90,18 @@ public final class HostedRoom implements Consumer<Object[]> {
             mods.eachClass(m->m.init());
             Events.fire(new ServerLoadEvent());
             if(stop.get())return;
+            campaign.scanSaves(linked?(Set<String>)bridge[6]:Collections.emptySet());
             String result;
             switch(mode){
+                case "current":{
+                    mindustry.type.Planet p=CampaignServer.planet((String)bridge[0]);
+                    mindustry.type.Sector s=p==null?null:campaign.resolve(p,(String)bridge[1]);
+                    if(s!=null&&campaign.protection(s)!=null)throw new IOException("#"+s.id+" · "+campaign.protection(s));
+                    if(s==null||!s.hasBase()||!campaign.file(s).exists())
+                        throw new IOException("无法读取当前基地，不会重新生成 / Cannot resume the current base");
+                    result=campaign.select(new String[]{p.name,String.valueOf(s.id)});
+                    break;
+                }
                 case "duel":case "siege":case "resume":
                     result=campaign.war.start(mode.equals("siege"),mode.equals("resume"));break;
                 default:result=campaign.select(mode.equals("continue")?new String[0]:new String[]{mode});
@@ -124,6 +142,15 @@ public final class HostedRoom implements Consumer<Object[]> {
                         }
                     }
                     campaign.multi.shutdown();
+                    if(linked&&opened&&owner!=null&&owner.hasConnected){
+                        if(!campaign.running()||campaign.war.active||java.nio.file.Files.exists(campaign.saves.ready))
+                            throw new IOException("Campaign stopped without a complete checkpoint");
+                        Map<String,Object> out=(Map<String,Object>)bridge[5];
+                        out.putAll(CampaignValues.snapshot((Set<String>)bridge[3]));
+                        for(mindustry.type.Sector s:campaign.checks.keySet())
+                            if(campaign.protection(s)!=null)out.remove(CampaignValues.info(s));
+                        out.put("coop-last-planet",Core.settings.getString("coop-last-planet",(String)bridge[0]));
+                    }
                 }
             }catch(Exception ex){throw new IllegalStateException("Room save failed · "+ex,ex);}
             finally{

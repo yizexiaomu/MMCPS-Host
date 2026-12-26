@@ -179,7 +179,8 @@ final class War{
             if(op.equals("research")&&a.length==2)return research(p,a[1]);
             if(Arrays.asList("launch","invade","reinforce").contains(op)&&a.length>=2)return exp.send(p,game.resolve(Planets.serpulo,a[1]),a);
             return "war status | targets | join <sector> | tree | cost <node> | research <node> | launch <sector> [shard|foundation|nucleus] [copper=100 ...]";
-        }catch(Exception e){Log.err(e);return "操作失败，请检查服务端日志。";}
+        }catch(SaveCheck.Failure e){return e.getMessage();}
+        catch(Exception e){Log.err(e);return "操作失败，请检查服务端日志。";}
     }
     String start(boolean npc,boolean resume)throws Exception{
         if(active||hub.enabled||state.isGame()&&!game.running())return "请先关闭当前并行模式或对战。";
@@ -247,9 +248,8 @@ final class War{
     Room open(Sector s,boolean start,int side,String core,Set<Sector> reserved)throws Exception{
         if(rooms.containsKey(s))return rooms.get(s);
         if(owners.containsKey(s)){
-            saves.repair(worldFile(s));
-            if(!GroupSave.valid(worldFile(s))||ModProfile.missingContent(new arc.files.Fi(worldFile(s).toFile())))
-                throw new IOException("Missing battle content or invalid save "+s.id);
+            try{saves.repair(worldFile(s));}catch(IOException e){Log.err(e);throw new SaveCheck.Failure(s,SaveCheck.mirror);}
+            if(!Files.isRegularFile(worldFile(s)))throw new SaveCheck.Failure(s,SaveCheck.missing);
         }
         if(rooms.size()>=hub.max){
             Room old=null;
@@ -259,7 +259,6 @@ final class War{
         }
         Room r=new Room(game,s);
         try{
-            if(owners.containsKey(s)&&!Files.isRegularFile(worldFile(s)))throw new IOException("Missing battle save "+s.id);
             r.battle(worldFile(s),siege,seed,start,side,core,String.join(",",tech.get(0)),String.join(",",tech.get(1)));
             owners.put(s,r.mask);rooms.put(s,r);r.runAsync("1,1,admin",1f);
             return r;
@@ -300,6 +299,7 @@ final class War{
             return team(side)+" · "+CampaignServer.label(s)+" · /war";
         }catch(Exception x){
             Log.err(x);
+            if(x instanceof SaveCheck.Failure)return x.getMessage();
             if(hub.moved.containsKey(c))hub.detach(c);
             if(!p.isAdded()){hub.reset(p);Call.worldDataBegin(c);netServer.sendWorldData(p);}
             return "进入失败，请重试。";

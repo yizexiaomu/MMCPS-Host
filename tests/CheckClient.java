@@ -35,6 +35,94 @@ public class CheckClient extends ClientLauncher{
         if(s.equals("leave"))net.disconnect();
         if(s.equals("join"))connect();
         if(s.equals("pause-ui"))ui.paused.show();
+        if(s.equals("single")||s.equals("single-other")){
+            player.name=nick;Core.settings.put("name",nick);Core.settings.put("port",port);
+            Core.settings.put("hostinfo",true);
+            control.playSector((s.equals("single")?mindustry.content.Planets.serpulo:mindustry.content.Planets.erekir).getStartSector());
+        }
+        if(s.equals("host-dialog")){
+            Element button=dlg.find(el->el instanceof TextButton&&((TextButton)el).getText().toString().equals(Core.bundle.get("hostserver")));
+            if(button==null)throw new AssertionError("Host Game not found");
+            tap(button);
+        }
+        if(s.equals("host-fields")){
+            java.util.List<TextField> fields=new java.util.ArrayList<>();
+            dlg.forEach(el->{if(el instanceof TextField)fields.add((TextField)el);});
+            fields.get(0).setText(nick);
+            if(fields.size()>1)fields.get(1).setText(String.valueOf(port));
+            CheckBox b=dlg.find("mmcps-current");
+            out("HOSTFORM "+fields.size()+" checked="+b.isChecked()+" visible="+b.visible);
+        }
+        if(s.equals("native-host")){
+            Element button=dlg.find(el->el instanceof TextButton&&((TextButton)el).getText().toString().equals(Core.bundle.get("host")));
+            tap(button);
+        }
+        if(s.equals("native-status")){
+            mindustry.type.Sector sec=mindustry.content.Planets.serpulo.getStartSector();
+            mindustry.type.Sector other=mindustry.content.Planets.erekir.getStartSector();
+            int walls=0;
+            if(state.isGame())for(mindustry.world.Tile tile:world.tiles)
+                if(tile.block()==Blocks.copperWall&&tile.team()==state.rules.defaultTeam)walls++;
+            out("NATIVE menu="+state.isMenu()+" client="+net.client()+" server="+net.server()+" sector="+(state.isCampaign()?state.getSector().id:"none")+
+                " belt="+Core.settings.getBool("conveyor-unlocked",false)+" unlocked="+Blocks.conveyor.unlocked()+
+                " stored="+sec.info.items.get(mindustry.content.Items.copper)+" erekir="+other.hasBase()+" linked="+state.rules.tags.containsKey("coop-tech-160")+
+                " walls="+walls+" paid="+Blocks.conveyor.techNode.finishedRequirements[0].amount+
+                " wave="+state.wave+" copper="+(state.rules.defaultTeam.core()==null?-1:state.rules.defaultTeam.items().get(mindustry.content.Items.copper)));
+        }
+        if(s.equals("seed-campaign")){
+            if(!state.isCampaign()||net.active())throw new AssertionError("offline only");
+            state.rules.defaultTeam.items().set(mindustry.content.Items.copper,87);
+            state.wave=3;
+            state.wavetime=28000;
+            mindustry.content.Items.lead.quietUnlock();
+            Blocks.conveyor.techNode.finishedRequirements[0].amount=2;
+            Blocks.conveyor.techNode.save();
+            for(mindustry.world.Tile tile:world.tiles)if(tile.block()==Blocks.air&&!tile.floor().isLiquid&&tile.floor().placeableOn){
+                tile.setBlock(Blocks.copperWall,state.rules.defaultTeam);break;
+            }
+            out("SEEDED");
+        }
+        if(s.equals("single-reset"))logic.reset();
+        if(s.equals("check-source")){
+            if(!state.isCampaign()||net.active())throw new AssertionError("isolated single-player profile required");
+            control.saves.saveSector(state.getSector());
+            out("SOURCE "+state.getSector().save.file.name());
+        }
+        if(s.startsWith("check-save ")){
+            String scenario=s.substring(11);
+            mindustry.type.Sector current=state.getSector();
+            String key=current.planet.name+"-s-"+current.id+"-info";
+            Object info=Core.settings.get(key,null);
+            try{
+                if(scenario.equals("missing-info"))Core.settings.remove(key);
+                if(scenario.equals("bad-info"))Core.settings.put(key,new byte[]{2,3});
+                Class<?> cls=mods.locateMod("mmcps-host").main.getClass().getClassLoader().loadClass("coopcampaign.SaveCheck");
+                java.lang.reflect.Method method=cls.getDeclaredMethod("withInfo",arc.files.Fi.class,mindustry.type.Sector.class);
+                method.setAccessible(true);
+                Object result=method.invoke(null,dataDirectory.child("probe.msav"),scenario.equals("wrong-sector")?
+                    mindustry.content.Planets.erekir.getStartSector():current);
+                String msg=cls.getField("message").get(result).toString().replace('\n',' ');
+                Class<?> words=cls.getClassLoader().loadClass("coopclock.Words");
+                out("REPORT "+scenario+" "+cls.getField("kind").get(result)+" "+msg+" | "+words.getMethod("en",String.class).invoke(null,msg));
+            }catch(ReflectiveOperationException e){throw new RuntimeException(e);}
+            finally{if(info!=null)Core.settings.put(key,info);}
+        }
+        if(s.equals("build-belt")){
+            if(!net.client()||player.admin)throw new AssertionError("ordinary guest required");
+            for(mindustry.world.Tile t:world.tiles){
+                if(t.block()!=Blocks.air||!player.unit().within(t.worldx(),t.worldy(),48f))continue;
+                mindustry.entities.units.BuildPlan plan=new mindustry.entities.units.BuildPlan(t.x,t.y,0,Blocks.conveyor);
+                if(plan.placeable(player.team())){
+                    player.unit().addBuild(plan);
+                    out("PLACEMENT "+t.x+" "+t.y);return;
+                }
+            }
+            throw new AssertionError("no placement");
+        }
+        if(s.startsWith("tile-at ")){
+            String[] xy=s.split(" ");
+            out("TILE "+world.tile(Integer.parseInt(xy[1]),Integer.parseInt(xy[2])).block().name);
+        }
         if(s.equals("mine-copper")){
             for(mindustry.world.Tile tile:world.tiles){
                 if(tile.drop()==mindustry.content.Items.copper&&player.unit().validMine(tile)){

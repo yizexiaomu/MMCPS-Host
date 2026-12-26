@@ -188,6 +188,7 @@ final class CampaignAtlas{
         return h.command(p,new String[]{op,Parallel.key(s)});
     }
     private String describe(Sector s,CampaignServer.Launch l){
+        if(server.protection(s)!=null)return "[orange]"+server.protection(s)+"[]";
         StringBuilder b=new StringBuilder();
         if(server.multi.life.sleeping.contains(s))b.append("[accent]休眠 · 前往时唤醒[]\n");
         if(s==server.view()) b.append("[accent]队伍所在区块[]\n");

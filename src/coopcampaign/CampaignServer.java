@@ -22,7 +22,7 @@ import static mindustry.Vars.*;
 public final class CampaignServer implements ApplicationListener{
     static final String tag = "coop-tech-160";
     private static final String lastPlanet = "coop-last-planet";
-    private final Fi dir = dataDirectory.child("campaign");
+    private final Fi dir;
     private final Saves slots;
     private final Research research;
     static final List<Planet> planets = new ArrayList<>();
@@ -49,7 +49,7 @@ public final class CampaignServer implements ApplicationListener{
     final GroupSave saves;
     Sector view(){return multi!=null && multi.view!=null?multi.view:state.getSector();}
     void bindSlot(Sector s){if(s.save==null)s.save=slots.new SaveSlot(file(s));}
-    private final Set<Sector> broken = new HashSet<>();
+    final Map<Sector,SaveCheck> checks=new LinkedHashMap<>();
     private Sector active;
     private boolean switching, emptyPause, pendingSave, faulted;
     private long lastSave, lastTick, restartAt, retrySaveAt,lastRootFailure;
@@ -57,7 +57,8 @@ public final class CampaignServer implements ApplicationListener{
     private int rootFailures;
     private int session;
 
-    CampaignServer(CommandHandler console){
+    CampaignServer(CommandHandler console,Fi directory){
+        dir=directory;
         // Saves only supplies native SaveSlot identities. Use SaveIO directly since previews require GL.
         if(Core.assets == null) Core.assets = new AssetManager();
         discoverPlanets();
@@ -73,25 +74,6 @@ public final class CampaignServer implements ApplicationListener{
                 }
             }
         }catch(java.io.IOException ex){throw new IllegalStateException("Campaign recovery failed",ex);}
-        for(Planet planet : planets){
-            for(Sector s : planet.sectors){
-                Fi f = file(s);
-                try{saves.repair(f.file().toPath());}
-                catch(java.io.IOException ex){broken.add(s);Log.err(ex);continue;}
-                if(!f.exists() && !SaveIO.backupFileFor(f).exists()){
-                    if(Compat.visited(s) && s.info.hasCore) broken.add(s);
-                    continue;
-                }
-                if(!SaveIO.isSaveValid(f.exists() ? f : SaveIO.backupFileFor(f)) || !Core.settings.has(planet.name + "-s-" + s.id + "-info")){
-                    broken.add(s);
-                    Log.err("Campaign save or sector metadata missing/corrupt. Protected: @", f);
-                    continue;
-                }
-                if(ModProfile.missingContent(f.exists()?f:SaveIO.backupFileFor(f))){broken.add(s);continue;}
-                s.save = slots.new SaveSlot(f);
-            }
-            planet.updateBaseCoverage();
-        }
         research = new Research(this);
         menus = new CampaignMenus(this, research);
         atlas = new CampaignAtlas(this,menus);
@@ -148,6 +130,41 @@ public final class CampaignServer implements ApplicationListener{
         Log.info("MMCPS | campaign [serpulo|erekir] [sector] | techperm all | speed 1 | campsave");
     }
 
+    // Run after all mod init and ServerLoadEvent handlers register their save readers.
+    void scanSaves(Set<String> missingFiles){
+        for(Planet planet:planets){
+            for(Sector s:planet.sectors){
+                Fi f=file(s);
+                try{saves.repair(f.file().toPath());}
+                catch(java.io.IOException ex){record(s,SaveCheck.mirror);Log.err(ex);continue;}
+                Fi source=f.exists()?f:SaveIO.backupFileFor(f);
+                if(!source.exists()){
+                    if(missingFiles.contains(f.name())||s.info.hasCore&&Compat.visited(s))
+                        record(s,SaveCheck.missing);
+                    continue;
+                }
+                SaveCheck result=SaveCheck.withInfo(source,s);
+                record(s,result);
+                if(!result.blocked())s.save=slots.new SaveSlot(f);
+            }
+            planet.updateBaseCoverage();
+        }
+    }
+    private void record(Sector s,SaveCheck result){
+        if(result.message.isEmpty())return;
+        checks.put(s,result);
+        Log.warn("MMCPS | @ #@ | @ | @",s.planet.name,s.id,result.kind,result.message);
+    }
+    String protection(Sector s){
+        SaveCheck check=checks.get(s);
+        return check!=null&&check.blocked()?check.message:null;
+    }
+    String verify(Sector s,Fi path){
+        SaveCheck check=SaveCheck.inspect(path,s);
+        if(!check.blocked())return null;
+        record(s,check);
+        return check.message;
+    }
     boolean hasSync(Player p){return clock.synced(p);}
     boolean running(){ return active != null && state.isGame() && state.getSector() == active && !switching; }
     static String label(Sector s){
@@ -172,7 +189,8 @@ public final class CampaignServer implements ApplicationListener{
         Planet planet = planet(name);
         if(planet == null) return "campaign ["+ModProfile.planets()+"] [sector]";
         Sector dest = a.length > 1 ? resolve(planet,a[1]) : planet.getLastSector();
-        if(a.length < 2 && !dest.hasBase() && !broken.contains(dest)) dest = home(planet);
+        if(a.length < 2 && !dest.hasBase() && protection(dest)==null) dest = home(planet);
+        if(protection(dest)!=null)return "#"+dest.id+" · "+protection(dest);
         return go(dest,"");
     }
     private void commands(CommandHandler h){
@@ -268,7 +286,7 @@ public final class CampaignServer implements ApplicationListener{
     }
     private String blocked(Sector s){
         if(s == null) return "找不到区块，请用 sectors 查看编号。";
-        if(broken.contains(s)) return "区块文件或元数据异常，已保护原存档，请恢复完整 config 备份。";
+        if(protection(s)!=null)return protection(s);
         if(s.hasBase())return null;
         if(s==s.planet.getStartSector()){
             if(s.planet!=Planets.serpulo&&s.planet!=Planets.erekir){
@@ -289,6 +307,7 @@ public final class CampaignServer implements ApplicationListener{
     }
     boolean available(Sector s){ return blocked(s) == null; }
     String reason(Sector s){
+        if(protection(s)!=null)return protection(s);
         if(s.hasBase()) return s.isAttacked() ? (s.isBeingPlayed() && state.rules.attackMode ? "进攻中" : "防守中") : "已占领";
         String why = blocked(s);
         return why == null ? "可着陆" : why;
@@ -373,6 +392,11 @@ public final class CampaignServer implements ApplicationListener{
         if(l.error != null) return l.error;
         Sector previous = running() && !state.gameOver ? active : null;
         boolean resume = dest.hasBase();
+        if(resume){
+            Fi f=file(dest);
+            String issue=verify(dest,f.exists()?f:SaveIO.backupFileFor(f));
+            if(issue!=null)return issue;
+        }
         if(running() && !checkpointSafe()) return "当前区块存档失败，已取消切换。";
         boolean hosted = net.server();
         WorldReloader reload = new WorldReloader();
@@ -570,7 +594,8 @@ public final class CampaignServer implements ApplicationListener{
         try{
             saves.recover();
             saves.repair(file(sector).file().toPath());
-            if(!GroupSave.valid(file(sector).file().toPath()))throw new java.io.IOException("No primary checkpoint");
+            String issue=verify(sector,file(sector));
+            if(issue!=null)throw new java.io.IOException(issue);
             switching=true;
             WorldReloader reload=new WorldReloader();
             freight.rollback(sector);
